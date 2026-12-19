@@ -47,10 +47,13 @@ SILICA = {"base": {}, "hp3": dict(silica_regen="hp"), "hp3_f1": dict(silica_rege
 SILICA2 = {"f1": dict(silica_regen_factor=1.0)}              # part G: heat recovery only, solar heat
 YEARS = (2015, 2019, 2020, 2021)
 # part H: low / high values of the design assumptions that are not varied in the Monte Carlo analysis or in parts A-G
-OAT = {"dewpoint_dry": (-50.0, -30.0), "T_coil1": (1.0, 6.0), "dT_evap": (3.0, 8.0), "U_coil": (0.0445, 0.0958),
-       "reg_area_factor": (1.0, 2.0), "dP_coil": (50.0, 200.0), "dP_silica": (125.0, 500.0), "dP_recup": (75.0, 300.0),
-       "dP_regen": (150.0, 600.0), "cp_contactor": (0.15, 1.0), "dT_hex_heat": (10.0, 30.0), "dT_hex_cool": (2.5, 10.0),
-       "sil_dq": (0.05, 0.15), "sil_cycles": (1.0, 4.0), "gax_pump_frac": (0.0025, 0.01),
+OAT = {"dewpoint_dry": (-50.0, -30.0), "T_coil1": (1.0, 6.0), "dT_evap": (3.0, 8.0),
+       "reg_area_factor": (1.0, 2.0), "regen_spare": (0.0, 1.0),
+       "dP_coil1_ua": (35.5, 142.0), "dP_coil2_ua": (37.5, 150.0),   # coil dP per UA: 0.5-2 x designs
+       "dP_silica": (125.0, 500.0), "dP_recup": (75.0, 300.0),
+       "dP_regen": (150.0, 600.0), "tube_wall": (1.24e-3, 2.77e-3),   # contactor tubes, BWG 18 / 12
+       "dT_hex_heat": (10.0, 30.0), "dT_hex_cool": (2.5, 10.0),
+       "sil_dq": (0.05, 0.15), "sil_cycles": (0.125, 1.0), "gax_pump_frac": (0.0025, 0.01),
        "fan_rej_frac": (0.01, 0.04), "storage_loss_h": (0.0, 0.004), "water_recovery_silica": (0.7, 1.0)}
 
 

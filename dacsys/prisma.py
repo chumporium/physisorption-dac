@@ -150,17 +150,35 @@ def load_fits() -> dict:
     return json.loads(FITS.read_text()) if FITS.exists() else build()
 
 
-def register(mofs=None) -> list[str]:
-    """Register PrISMa MOFs as sorbents named 'PR:<MOF>'. Returns the names."""
+# CO2 isotherms measured for MOFs of the database, used instead of the fit of the simulated isotherms:
+# Mg-MOF-74, dual-site Langmuir of Mason et al. (EES 2011, 4, 3030, ESI Table S6; volumetric data 278-473 K), heat of
+# adsorption 42 kJ/mol. The PrISMa fit gives a saturation capacity above one CO2 per Mg site and 1.5-1.8 times the
+# measured uptake at 400 ppm (sensitivity/mgmof74_isotherm.py). Entries: (q_sat mol/kg, ln b0 [1/bar], E kJ/mol) per site.
+EXPERIMENTAL = {"MgMOF74": dict(sites=((6.8, float(np.log(2.44e-11 * 1e5)), 42.0),
+                                       (9.9, float(np.log(1.39e-10 * 1e5)), 24.0)),
+                                hoa=42.0, source="Mason et al. 2011, ESI Table S6")}
+
+
+def register(mofs=None, experimental=True) -> list[str]:
+    """Register PrISMa MOFs as sorbents named 'PR:<MOF>' (measured isotherms of EXPERIMENTAL instead of the fit unless
+    experimental is False). Returns the names."""
     fits = load_fits()
     n2 = load_n2()
     names = []
     for mof in (mofs or fits):
         d = fits[mof]
-        s = sorbents.Sorbent(PREFIX + mof, tuple(tuple(x) for x in d["sites"]), hoa=d["hoa"], T_des=373.15,
-                             p_des=0.01, mode="vacuum", cost=PRICE, S_N2_298=d["S_N2"], Q_N2=d["Q_N2"],
+        sites, hoa, meta = tuple(tuple(x) for x in d["sites"]), d["hoa"], {"KH_CO2": d["KH_CO2"]}
+        S_N2 = d["S_N2"]
+        if experimental and mof in EXPERIMENTAL:
+            e = EXPERIMENTAL[mof]
+            # the N2 isotherm (Henry constant = K_H,CO2 / S_N2 in tvsa.py) stays the simulated one
+            kh = lambda st: sum(q * np.exp(a + E / (8.314e-3 * 298.15)) for q, a, E in st)     # noqa: E731
+            S_N2 = S_N2 * kh(e["sites"]) / kh(sites)
+            sites, hoa, meta = e["sites"], e["hoa"], dict(meta, source=e["source"])
+        s = sorbents.Sorbent(PREFIX + mof, sites, hoa=hoa, T_des=373.15,
+                             p_des=0.01, mode="vacuum", cost=PRICE, S_N2_298=S_N2, Q_N2=d["Q_N2"],
                              h2o_qsat=d["h2o"][0], h2o_KH298=d["h2o"][1], h2o_dH=d["h2o"][2], wrc=d["h2o"][3],
-                             cp=d["cp"], rho=d["rho"], n2_qs=n2.get(mof), meta={"KH_CO2": d["KH_CO2"]})
+                             cp=d["cp"], rho=d["rho"], n2_qs=n2.get(mof), meta=meta)
         sorbents.register(s)
         names.append(s.name)
     return names
@@ -177,6 +195,8 @@ def origin(name: str) -> str:
 def fit_ok(name: str, fits=None) -> bool:
     """Fit quality gate: isotherm log-RMSE <= 0.3 and the Widom Henry constant reproduced to 5 %."""
     fits = fits or load_fits()
+    if name[len(PREFIX):] in EXPERIMENTAL:                 # measured isotherm
+        return True
     d, s = fits[name[len(PREFIX):]], sorbents.get(name)
     henry = float(s.q(d["T_ref"], 1e-9) / 1e-9 / 1e5 / d["KH_CO2"])
     return d["rmse_log"] <= 0.3 and abs(henry - 1) <= 0.05

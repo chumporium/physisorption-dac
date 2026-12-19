@@ -2,7 +2,7 @@
 exhaust and is not recovered (plant.air_train). The LCOC does not
 depend on the recovered water (water_value = 0), so only the water columns change; the LCOC is re-checked.
 
-python -m dacsys.water_recovery [--workers 4]  -> results_dac/study5/water_fix.csv, updates the water columns of
+python -m dacsys.water_recovery [--workers 4]  -> results_dac/study5/water_recovery.csv, updates the water columns of
 cases.csv (a backup is kept)
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ import pandas as pd
 from .results import RES
 
 LEVERS = ("PR2", "PRL", "RQ1x2", "B0")
-OUT = RES / "water_fix.csv"
+OUT = RES / "water_recovery.csv"
 AFTER_FIX = ("RQ5cp", "DB3")
 
 
@@ -76,16 +76,16 @@ def apply():
     dl = (f.lcoc_new / old.lcoc - 1).abs()
     print("LCOC check: max rel. difference", float(dl.max()))
     assert dl.max() < 1e-6
-    bak = RES / "cases_before_waterfix.csv"
+    bak = RES / "cases_before_water.csv"
     if not bak.exists():
         shutil.copy(RES / "cases.csv", bak)
     c = c.set_index("key")
     c.loc[f.index, "water_t_per_kgs"] = f.water_t_per_kgs
     c.loc[f.index, "water_per_co2"] = f.water_per_co2
     # levers first run after the fix in plant.air_train are correct as computed
-    c["water_fixed"] = (c.drying != "freeze") | c.index.isin(f.index) | c.lever.isin(AFTER_FIX)
+    c["water_recoveryed"] = (c.drying != "freeze") | c.index.isin(f.index) | c.lever.isin(AFTER_FIX)
     c.reset_index().to_csv(RES / "cases.csv", index=False)
-    print("patched", len(f), "rows; freeze rows not recomputed:", int((~c.water_fixed).sum()))
+    print("patched", len(f), "rows; freeze rows not recomputed:", int((~c.water_recoveryed).sum()))
 
 
 if __name__ == "__main__":

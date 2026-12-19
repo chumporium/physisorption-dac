@@ -33,45 +33,159 @@ class Prm:
     x_co2_ppm: float = 420.0
     eta_cap: float = 0.85             # CO2 capture fraction in the contactor (a)
     T_coil1: float = 3.0              # C air outlet of the condensing coil (above 0 C: no frost)
-    dewpoint_dry: float = -40.0       # C after silica / guard bed
+    # C after silica / guard bed: twin-tower desiccant dryers are rated at a -40 C pressure dew point (US DOE, Improving
+    # Compressed Air System Performance, 3rd ed., p. 48); silica-type gel reaches -40 C (Vityuk 2020, BASF)
+    dewpoint_dry: float = -40.0
     dT_warm: float = 5.0              # K warm-end approach, recuperator (a)
     dT_cold: float = 3.0              # K cold-end approach, recuperator (a)
-    dT_evap: float = 5.0              # K air - refrigerant approach in coils (a)
+    # K air outlet - refrigerant approach in coils. Low-temperature air coolers are selected at an inlet-air to
+    # saturation TD below 15 F / 8.3 K (ASHRAE Handbook Refrigeration 2018, ch. 14) or 10 F / 5.6 K (Heatcraft
+    # H-ENGM0408); with a 3 K recuperator approach the coil-2 TD is 5 + 3 = 8 K. Coil LMTD 1.5 dT_evap = 7.5 K is the
+    # LMTD of a 6 K air temperature drop at this approach (6.4-8.3 K for 3-8 K drops)
+    dT_evap: float = 5.0
+    # sensitivity: one chiller for both coils at the coil-2 evaporator temperature instead of one per coil
+    cop_single: bool = False
     U_air: float = 0.035              # kW/m2K air-air recuperator (Kim et al. ESI Table S5)
     U_coil: float = 0.05              # kW/m2K air coils and LNG-air exchangers (Kim et al. ESI Table S6: 44.5-95.8 W/m2K)
     reg_area_factor: float = 1.3      # area of the reversing regenerators relative to a recuperator of the same duty
-    sil_dq: float = 0.10              # kg water / kg silica gel cycled
-    sil_cycles: float = 2.0           # silica-gel cycles per hour
+    # silica-gel towers: 0.10 kg/kg cycled, half the dynamic capacity of heat-reactivated dryers on saturated air
+    # ("often up to 20 weight percentage", Vityuk 2020); heated towers switch on time or dew point with cycles of hours:
+    # 4 h cycle. The bed then holds 660 kg gel per kg/s air; 250 Pa (dP_silica) is the Ergun drop of 3 mm beads,
+    # bed voidage 0.4, at 0.25 m/s through a 0.29 m bed
+    sil_dq: float = 0.10
+    sil_cycles: float = 0.25
     # pressure drops [Pa]. Contactor: identical for physisorption and amine; 300 Pa gives an
     # amine fan energy (~0.8 GJ/t) consistent with the electricity in the Wenzel data (a)
     dP_contactor: float = 300.0
-    dP_coil: float = 100.0            # per coil (a)
-    dP_silica: float = 250.0          # (a)
+    dP_coil: float = 100.0            # per coil, dP_coil_model = "fixed" (a)
+    # coil pressure drop from the coil size (base): finned-tube coils sized with the Briggs-Young heat
+    # transfer and Robinson-Briggs friction correlations (Kraus et al. 2001) give a pressure drop per unit of installed
+    # UA that hardly depends on the duty or LMTD (Reynolds analogy at fixed geometry and face velocity): 69-75 Pa per
+    # kW/K per kg/s air for the condensing coil (10 fins/in, 2.5 m/s) and 73-76 for the frosting coil (4 fins/in,
+    # 1 mm fins, 2.0 m/s) in the headline designs (sensitivity/heat_exchanger_design.py). The coil is sized for the peak hour of the design.
+    dP_coil_model: str = "ua"
+    dP_coil1_ua: float = 71.0         # Pa per (kW/K per kg/s air), coil-1
+    dP_coil2_ua: float = 75.0         # Pa per (kW/K per kg/s air), coil-2 and LNG-air exchanger
+    dP_silica: float = 250.0          # Ergun, see sil_dq
     dP_recup: float = 150.0           # per pass, two passes (supply + exhaust) (a)
     dP_regen: float = 300.0           # reversing regenerator, per pass, two passes (a)
+    # frost management : standby share of the frosting coil area (base 1 = a second coil set defrosts
+    # while the first runs, as in ambient-air vaporisers), multiplier on the pressure drop of frosting coils and
+    # regenerators (time average; sensitivity), and share of the hours with frost lost to defrost (sensitivity)
+    coil2_spare: float = 1.0
+    # pressure-drop multiplier: time average over a frost cycle that ends at half-filled fin gaps (computed in heat_exchanger_design);
+    # defrost is started on the rise of the coil pressure drop (ORNL/TM-2018/1007, after Stoecker 1998)
+    frost_dp_factor: float = 1.5
+    defrost_down: float = 0.0
+    # frosting coil area margin: 1 / (1 - 0.23); measured capacity loss of low-temperature coils at defrost 8-26 %
+    # (Aljuwayhel 2006, PhD thesis, Univ. Wisconsin, Table 4-5), about 15 % at constant air flow (da Silva et al. 2011)
+    coil2_ua_margin: float = 1.3
+    # defrost heat per kg of frost: ice warmed to 0 C, melted, and the coil metal warmed to T_defrost (and cooled back
+    # by the refrigeration), all divided by (1 - defrost_loss):
+    #   metal: frost_metal_kg_m2 c_metal (T_defrost - T_ads) / frost_cap_kg_m2. Metal 2.0 kg Al (1.8 kJ/K) per m2 of
+    #     air-side area for the 4 fins/in coil of heat_exchanger_design (0.4 mm Al fins, 1 in tubes; 1.5-1.8 kJ/K m2 with Al or
+    #     stainless tubes); an industrial steel-tube / Al-fin coil of 3 fins/in has 4.2 kg/m2, about 2 kJ/K m2
+    #     (Hoffenbecker 2004, MS thesis, Univ. Wisconsin, Table 4-1)
+    #   frost_cap_kg_m2 = rho_frost x 0.5 x gap / 2: frost on both fin faces fills half the 5.95 mm gap, rho_frost
+    #     150 kg/m3 as used for industrial freezer coils (Hoffenbecker et al., Int. J. Refrig. 28 (2005) 605); frost
+    #     density falls with the surface temperature (Hayashi et al. 1977), 75 kg/m3 as sensitivity (frost_management)
+    #   T_defrost: the coil is warmed just above melting (5 C; termination set points are plant specific)
+    #   defrost_loss: heat lost to the air; 4-5 % in field data of a coil defrosted until all frost had melted
+    #     (Aljuwayhel 2006, Table 8-4: efficiency 0.57-0.69, coil metal 26-39 %), 24 % in the model of Hoffenbecker et
+    #     al. 2005 (sensitivity). The resulting defrost efficiency (melting / heat input) is 0.29-0.52 at T_ads 200-250 K, within the
+    #     0.15-0.69 reported for hot-gas, electric and reverse-cycle defrost (ORNL/TM-2018/1007; Aljuwayhel 2006)
+    frost_metal_kg_m2: float = 2.0
+    frost_cap_kg_m2: float = 0.22
+    T_defrost: float = 278.15
+    defrost_loss: float = 0.05
+    # False only to reproduce Kim et al. 2025, who freeze the water out in the LNG exchanger without a defrost cost
+    defrost_heat: bool = True
+    # reversing regenerators (freeze-out): the feed leaves at ice saturation dT_freeze below T_ads; the exhaust returns
+    # dT_freeze colder than the feed at the same pressure, so it cannot sublime all the ice (plant.regen_retention,
+    # about 0.24 at 3 K). Air separation plants keep the cold-end difference at 0.5-2 K with an unbalance (reheat)
+    # stream so that the exchangers clean themselves (US 4,416,677; EP 0046366); without it the waste is a few degrees
+    # colder, the exchanger plugs and is derimed periodically (EIGA Doc 147/22, sections 8 and 9.4). Here no unbalance
+    # stream: dT_freeze = the recuperator cold-end approach, 2-5 K in the Monte Carlo. The retained ice is removed by
+    # thermal derime (as the coil defrost; the plate-fin metal per kg of frost, 0.45 / 0.05 kg/m2, is close to the
+    # coil's 2.0 / 0.22), with one standby regenerator per switching pair (regen_spare 0.5).
+    # regen_retained: None = computed per hour; a number overrides it (sensitivity)
+    dT_freeze: float = 3.0
+    regen_retained: float | None = None
+    regen_spare: float = 0.5
+    # LNG: coil-1 must stay above 0 C (no frost), so it is cooled by a brine loop at the coil-1 temperature of the
+    # chillers (LMTD 1.5 dT_evap); the brine is cooled by LNG in a liquid exchanger (LMTD lmtd_brine: natural gas
+    # leaving coil-2 at about 200 K warmed to 10 K below the brine at about 272 K: (72 - 10) / ln 7.2 = 31.5 K)
+    lmtd_brine: float = 30.0
+    # coil-2 and the contactor cooling medium on an intermediate-fluid loop cooled by LNG (plant.coil_lmtd); False = LNG
+    # directly in coil-2, as assumed by Kim et al. (reproduction only)
+    lng_loop: bool = True
     eta_fan: float = 0.65
     # ---- sorbent handling
     regen: str = "vac100"
+    # desorption temperatures [K] tried with regen = "vac100" (the same range for
+    # real MOFs and model adsorbents); T_des fixes one value
+    T_des_opt: tuple = (373.15, 423.15)
+    T_des: float | None = None
     # desorption pressures [bar] tried by the optimiser with regen = "vac100" (the vacuum pump cost makes deep vacuum
     # expensive); p_des fixes one pressure instead (used internally for the chosen design)
-    p_des_opt: tuple = (0.01, 0.03, 0.1)
+    p_des_opt: tuple = (0.01, 0.03, 0.1, 0.2)
     p_des: float | None = None
     eta_vac: float = 0.5              # vacuum pump isothermal efficiency (a)
-    purity_model: str = "tvsa"        # "tvsa": 5-step TVSA + IAST (tvsa.py); "henry": legacy Henry selectivity + rinse
+    purity_model: str = "tvsa"        # "tvsa": 5-step TVSA + IAST (tvsa.py); "henry": Henry selectivity + rinse
     purity_min: float = 0.95          # CO2 product purity required (dry basis)
     water_front_factor: float = 1.0   # wet-zone length / ideal shock-front length (PrISMa SI 9: up to ~3) (a)
     wrc_pore_scaling: bool = True     # scale the WRC penalty with pore filling (our assumption); False = PrISMa WRC as is
-    cp_contactor: float = 0.3         # kJ/kg K contactor structure per kg sorbent, added to the sorbent's cp (a)
-    # heat-transfer-limited cycle time (PrISMa SI eq. S8; U and tube size from their Table S6)
+    # heat capacity of the contactor structure per kg sorbent, added to the sorbent's cp. None (base): the tube metal of
+    # the multi-tubular column, which is heated and cooled with the bed every cycle (PrISMa omit it in their eq. S8):
+    # 4 (d + t) t / d^2 rho_m c_m / rho_s per kg sorbent, tube inside diameter d = 4 / a_hx = 25 mm and wall t = 2.1 mm
+    # (PrISMa SI, parameter list of Fig. S74), carbon steel 7850 kg/m3, 0.45 kJ/kg K (434-487 J/kg K at 300-400 K, AISI 1010; Incropera et
+    # al. 2011, Table A.1), rho_s the adsorbent per contactor volume: 1.9 kJ/kg K per kg 13X. A number overrides it
+    # (0.3: light monolith structure, sensitivity)
+    cp_contactor: float | None = None
+    tube_wall: float = 2.1e-3         # m (BWG 14; 1.24 mm = BWG 18 as sensitivity)
+    rho_tube: float = 7850.0
+    cp_tube: float = 0.45
+    # heat-transfer-limited cycle time (PrISMa SI eq. S8; U and tube size from the parameter list of their Fig. S74)
     U_hx: float = 0.04                # kW/m2K heating/cooling medium to bed
     a_hx: float = 160.0               # m2/m3 bed (tubes 25 mm inside diameter: 4/d)
-    eps_pellet: float = 0.35
-    eps_bed: float = 0.37
-    dT_hex_heat: float = 20.0         # K heating medium above T_des
+    eps_pellet: float = 0.35          # kinetics = "none" only (PrISMa); with "ldf" the macropore void eps_macro is used
+    eps_bed: float = 0.37             # bed void fraction of the packed tubes (PrISMa)
+    # minimum approaches by temperature level: about 5 K below ambient, 10 K near ambient, up to 30 K at high
+    # temperature (Seider et al. 2017, heuristic 26; Turton: 10 K fluids, 5 K refrigerants, via Jensen and Skogestad 2008)
+    dT_hex_heat: float = 20.0         # K heating medium (thermal oil, 120-170 C) above T_des
     dT_hex_cool: float = 5.0          # K cooling medium below T_ads
     max_cycles_per_h: float = 4.0     # cap: adsorption front / valve timing (a)
+    # mass transfer in the adsorption step : "none" = equilibrium step as long as heating + cooling;
+    # "ldf" = LDF film + pore diffusion, Anzelius fixed-bed step, contactor pressure drop (kinetics.py)
+    kinetics: str = "ldf"
+    # contactor: "beads" (base) = packed multi-tubular column, pellets in tubes of 25 mm inside diameter
+    # (PrISMa, Charalambous et al. 2024, SI section 3.2 and parameter list of Fig. S74); "monolith"
+    # (sensitivity) = 100 cpsi monolith of Stampi-Bombelli and Mazzotti (IECR 2024): cell pitch 2.5 mm, walls 0.25-1.8 mm
+    # (0.3 and 1.8 mm in their results), walls of the same macroporous adsorbent as the beads, in the same tubes
+    contactor: str = "beads"
+    mono_pitch: float = 2.5e-3        # m, cell pitch (channel + wall), about 100 cpsi
+    mono_wall: float = 0.3e-3         # m, wall thickness (1.8e-3 as sensitivity)
+    d_pellet: float = 2.0e-3          # m, adsorbent beads (commercial 13X: 1.6-2.5 mm; Hu et al. 2014: R = 0.98 mm)
+    # macropore transport of the adsorbent (beads or monolith wall), measured on commercial 13X beads by mercury
+    # porosimetry (Hu et al., Adsorption 2014, Table 1: R = 0.98 mm, r_pore 0.294 um, void 0.269, tortuosity 2.61;
+    # ZLC and volumetric uptake give 2.45-2.89)
+    eps_macro: float = 0.27           # macropore void fraction (kinetics = "ldf")
+    tau_pellet: float = 2.6           # macropore tortuosity
+    d_pore: float = 0.59e-6           # m, mean macropore diameter (Knudsen diffusion)
+    De_factor: float = 1.0            # multiplies the effective pore diffusivity (a)
+    # transfer units of the adsorption step: None = shortest step for the least inventory; a value fixes N (longer
+    # step, higher loading, less regeneration heat per CO2); ldf_N_opt = values the plant chooses from per case
+    ldf_N: float | None = None
+    # axial dispersion in the packed bed (sensitivity): added to the LDF resistance as in Ruthven (1984),
+    # 1/k' = 1/k + (eps_p + K)(1 - eps)/eps D_L / v^2, with D_L = 0.7 D_m + 0.5 v d_p and v the interstitial velocity
+    axial_disp: bool = False
+    ldf_N_opt: tuple = (None, 5.0)   # with 2 mm beads N = 10 or 20 was never chosen at the 21 sites
     h_ads_silica: float = 2800.0      # kJ/kg water
-    silica_regen_factor: float = 1.25 # (a)
+    # regeneration heat / adsorption heat: heated-blower dryers need 2.0-3.0 kW per 100 cfm at full load including the
+    # pressure drop (US DOE sourcebook, p. 48); at the rating point (100 psig, 100 F, saturated: 1.07 kg/h water per
+    # 100 cfm) and about 0.5 kW for the pressure drop, the heater and blower use 6.7 MJ/kg water = 2.4 x 2.8 MJ/kg.
+    # Heat recovery (closed loop) as sensitivity
+    silica_regen_factor: float = 2.4
     silica_regen: str = "ptc"         # "ptc": regeneration heat from the solar field; "hp": electric heat pump
     silica_hp_cop: float = 3.0        # heating COP of the regeneration heat pump (silica_regen = "hp") (a)
     # industrial heat pumps: 400 EUR per kW heat output, installed (industry average, Marina et al. 2021), in USD 2023:
@@ -79,8 +193,10 @@ class Prm:
     # rejected, i.e. cold + compressor work) and for the silica-gel regeneration heat pump
     c_hp_heat: float = 400.0 * 1.183 * 797.9 / 708.8
     water_recovery_silica: float = 0.9
-    freeze_loss: float = 0.2          # share of sublimation heat not recovered by regenerators (a)
-    cycle_factor: float = 1.0         # multiplies sorbent cycles per hour (kinetics proxy) (a)
+    # lower bound of the sublimation heat not recovered by the regenerators; the unrecovered share is the computed ice
+    # retained (plant.regen_retention), so 0 in the base (0.4 in frost_management)
+    freeze_loss: float = 0.0
+    cycle_factor: float = 1.0         # multiplies sorbent cycles per hour, kinetics = "none" only (kinetics proxy)
     sorbent_cost_factor: float = 1.0  # multiplies the sorbent price (a)
     # ---- cold machines
     gax_derate: float = 0.85          # realism factor on the ideal-pinch GAX COP map (a)
@@ -94,20 +210,30 @@ class Prm:
     storage_loss_h: float = 0.01 / 24.0   # about 1 %/day (well-insulated two-tank storage: ~1 K/day, Prieto et al. 2016)
     eta_batt: float = 0.85            # round-trip efficiency, applied on charging (Cole & Frazier 2019)
     # "offgrid": PTC + tank + PV + battery, runs only when stored energy allows (B0).
-    # "grid": always-on grid electricity + gas heat at fixed prices (Kim et al. basis, V3 only)
+    # "grid": always-on grid electricity + gas heat at fixed prices (Kim et al. basis)
     energy_mode: str = "offgrid"
+    dispatch_prune: bool = True       # skip designs whose LCOC lower bound exceeds the best found (exact)
     c_elec_grid: float = 30.0         # $/MWh (Kim et al. Table S10)
     c_heat_grid: float = 3.5          # $/GJ natural gas (Kim et al. Table S10)
     eta_thrm: float = 0.85            # heat delivered per fuel energy (Kim et al.)
-    # ---- economics (USD 2024)
+    # ---- economics (USD 2023: CEPCI 2023 for the equipment; IRENA 2024 costs for PV and batteries)
     discount: float = 0.08
     lifetime: int = 25
     om_proc: float = 0.03
     om_energy: float = 0.02
     c_ptc: float = 250.0              # $/m2 aperture (a)
     c_tank: float = 25.0              # $/kWh_th (a)
-    c_pv: float = 600.0               # $/kWp single-axis (a)
-    c_batt: float = 150.0             # $/kWh (a)
+    # utility PV and battery storage, total installed cost 2024 (IRENA, Renewable Power Generation Costs in 2024,
+    # 2025): 691 $/kW (global weighted average) and 192 $/kWh (a)
+    c_pv: float = 691.0
+    c_batt: float = 192.0
+    # component lives shorter than the plant life are annualised with their own CRF (replaced at the end of each life):
+    # Li-ion battery 15 years (Cole & Frazier 2019, NREL). Adsorbent 10 years: the 13X layer of air pre-purification
+    # adsorbers of air separation plants lasts 8-10 years (vendor data); PrISMa replace MOFs every 5 years
+    # (Charalambous et al. 2024, SI); Kim et al. 2025 assume no degradation (13X and CALF-20 unchanged over ten
+    # cycles). 2, 5 and 25 years in component_life, 5-25 years in the Monte Carlo
+    life_batt: float = 15.0
+    life_sorbent: float = 10.0
     # absorption chillers: installed 1 800 $/ton for a 1 320-ton single-stage unit, COP 0.79 (US DOE 2017, Table 3), i.e.
     # 512 $/kW cold = 226 $ per kW of heat rejected (1 + 1/COP), x CEPCI 797.9/567.5 = 317 $/kW rejected; applied per
     # kW of heat rejected by the GAX chiller, so that the cost per kW of cold rises as the COP falls at low temperature
@@ -125,6 +251,12 @@ class Prm:
     # installed cost per m2 overrides both (sensitivity runs, Kim et al. basis, packed-bed regenerators).
     c_hx_area: float | None = None    # $/m2
     netl_ua_unit: float = (8.6e5 * 7.5e7) ** 0.5   # W/K per unit: geometric mean of the vendor-quote range
+    # bare erected -> total plant cost as in the NETL DAC cost tables (DOE/NETL-2024/4526, Exhibits C-1, C-5, ...):
+    # engineering, construction management, home office and fees 20 % of the bare erected cost, project contingency
+    # 15 % of that sum for conventional equipment (20 % for some accounts): 1.2 x 1.15 = 1.38, applied in
+    # plant.process_capex to the bare erected items. Process contingencies on new technology are not added (the NETL
+    # DAC system account, with them, has TPC / BEC = 1.47)
+    f_tpc: float = 1.2 * 1.15
     netl_install: float = 1.20        # installed / equipment cost, dry coolers (Weiland et al. 2019): +8 % materials,
     netl_labour: float = 0.12         # +12 % labour
     f_hx: float = 1.0                 # multiplier on the NETL correlation (Monte Carlo: 0.75-1.28)
@@ -150,19 +282,58 @@ class Prm:
     # (423.9 F^0.653 + 30000) x 1.07 $ (F in m3/h at atmospheric pressure), all x f_TCI 3.06, plant of 8760 t/yr
     hx_cost_model: str = "netl"       # "netl": per UA (base); "unit": hx_cost_m2 per m2; "kim": Kim et al.
     fanvac_cost_model: str = "netl"   # "netl": c_fan, c_vac per kW; "kim": Kim et al.
+    # vacuum pumps: "max" (base) = larger of the NETL cost per kW of vacuum power and the installed
+    # Seider cost by suction volume flow ("seider_abs"); at the NETL suction pressure (0.4 bar) the Seider correlation
+    # gives about 1/14 of the NETL DAC estimate, and its unit sizes (BioSTEAM limits) are not tied to the source table,
+    # so neither is taken alone; "netl": per kW only; "seider": NETL scaled by the Seider ratio
+    vac_cost_model: str = "max"
+    vac_plant_tpy: float = 1.0e5      # plant size (t CO2/yr) for the suction volume flow in the "seider" model
+    vac_install: float = 2.9          # "seider_abs": installed / purchase cost (bare module 2.15 x indirect costs 1.35)
     kim_scale_tpy: float = 8760.0
     kim_f_tci: float = 3.06
-    c_silica_sys: float = 60.0        # $/kg silica installed
+    # silica-gel dryer, $ per kg of the bed on line (plant.capex: peak water x step time / working capacity): the
+    # towers are thin, low-pressure-drop, heat-regenerated adsorbent beds like the CO2 contactor, so they are costed
+    # on the same basis, contactor 25 x 3 plus gel about 1 $/kg (bulk beads) x 3, for two towers (one regenerating):
+    # 2 x (75 + 3) = 156. Cross-check: heated compressed-air dryers of 1000 scfm list at 61-87 k$ (purchase), i.e.
+    # 145-205 $ per kg of bed on line at the CAGI rating (10.5 kg water/h, 4 h step, 0.10 kg/kg).
+    c_silica_sys: float = 2.0 * (25.0 * 3.0 + 1.0 * 3.0)
     # ---- amine benchmark (same energy block, same site)
     amine_capex: tuple = (600.0, 1000.0, 1500.0)   # $ per (t/yr) at 90 % availability: lo/base/hi
     amine_om: tuple = (0.03, 0.05, 0.10)
+    # explicit sorbent replacement added to the amine LCOC [USD/t CO2] (base 40; 0 = within the
+    # O&M share). NETL Rev. 1 (DOE/NETL-2024/4526, Case 1-NG): 9.27 USD/kg, lifetime 1 yr (0.25-2 yr) ->
+    # about 40 (20-160) USD/t; IEAGHG 2021-05 Table 13: 180 (FOAK), 72 (NOAK) USD/t
+    amine_sorbent: float = 40.0
+    # True (base) = energy demand of the Jajjawi et al. process model as published, i.e. present-day
+    # technology like the physisorption plant; False = scaled to the long-term (2050) demand of Wenzel et al. (x0.647
+    # heat, x0.646 electricity; Wenzel et al. 2026, p. 13)
+    amine_present: bool = True
     amine_energy_factor: tuple = (0.75, 1.0, 1.25)   # ~6 (McQueen et al.) .. 9.3 GJ/t heat (Deutz & Bardow)
     amine_T_heat: float = 373.15
+    amine_model: str = "hourly"       # "hourly": weather-dependent KPIs per hour (amine_kpi); "annual": annual means
+    amine_keep: tuple = (1.0, 0.8, 0.6, 0.4)   # operating strategies: share of valid hours kept (lowest energy first)
+    # outside the range of the process model (below -10 C, very hot and dry) the KPIs are taken at the edge of the range
+    # (Jajjawi et al. did not validate their model there; it is not an operating limit); True = the plant idles there
+    amine_idle_outside: bool = False
 
     @property
     def crf(self) -> float:
-        i, n = self.discount, self.lifetime
+        return self.crf_n(self.lifetime)
+
+    def crf_n(self, n: float) -> float:
+        i = self.discount
         return i * (1 + i) ** n / ((1 + i) ** n - 1)
+
+    def life_factor(self, life: float, om: float) -> float:
+        """Equivalent capital cost of a component replaced every `life` years, relative to one purchase for the plant
+        life: (CRF(i, life) + om) / (CRF(i, plant life) + om); 1 when life >= plant life."""
+        if life >= self.lifetime:
+            return 1.0
+        return (self.crf_n(life) + om) / (self.crf + om)
+
+    @property
+    def c_batt_eff(self) -> float:
+        return self.c_batt * self.life_factor(self.life_batt, self.om_energy)
 
     @property
     def hx_cost_ua(self) -> float:

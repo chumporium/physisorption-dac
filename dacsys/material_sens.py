@@ -29,9 +29,12 @@ def _crf(i, n):
     return i * (1 + i) ** n / ((1 + i) ** n - 1)
 
 
-def lifetime_factor(years, i=0.08, n=25):
-    """Adsorbent replaced every `years`: annualised adsorbent cost relative to one charge for the plant life."""
-    return _crf(i, years) / _crf(i, n)
+def lifetime_factor(years):
+    """Adsorbent replaced every `years`: equivalent price of one charge for the plant life (same rule as
+    Prm.life_factor in the base model)."""
+    from .levers import Prm
+    p = Prm()
+    return p.life_factor(years, p.om_proc)
 
 
 # property -> (description, low, high); levels are applied by perturb()
@@ -79,9 +82,15 @@ def perturb(s, prop, v):
         return replace(s, h2o_rh_step=v)
     if prop == "price":
         return replace(s, cost=s.cost * v)
-    if prop == "life":        # replacement every v years, as an equivalent price of one charge
-        return replace(s, cost=s.cost * lifetime_factor(v))
+    if prop == "life":        # passed to the plant as Prm.life_sorbent (case_kw), not through the price
+        return s
     raise KeyError(prop)
+
+
+def case_kw(prop, v) -> dict:
+    """Plant parameters set by a property level: the adsorbent lifetime is Prm.life_sorbent (replacement cost in
+    plant.process_capex), so that it is counted once."""
+    return dict(life_sorbent=float(v)) if prop == "life" else {}
 
 
 def variants():
@@ -127,7 +136,7 @@ def _job(args, archs=None):
     for site in SITES:
         w, res = _weather(site)
         for d, c in (archs or BASES[b]):
-            case = with_(Case(site=site), sorbent=name, drying=d, cold=c, lever="MS")
+            case = with_(Case(site=site), sorbent=name, drying=d, cold=c, lever="MS", **case_kw(prop, v))
             r = plant.evaluate(case, w, res)
             rows.append(dict(base=b, prop=prop, level=lvl, value=v, site=site, drying=d, cold=c,
                              status=r.get("status"), lcoc=r.get("lcoc", np.nan), heat_GJ=r.get("heat_GJ", np.nan),
@@ -174,7 +183,7 @@ LABEL = {"KH": "$K_H$ (×0.5 / ×2)", "Qst": "$Q_{st}$ (−5 / +5 kJ mol$^{-1}$)
          "n2_qs": "N$_2$ capacity (2 / 8 mol kg$^{-1}$)", "wrc": "WRC (−0.2 / +0.2)",
          "h2o_KH": "Water Henry constant (×0.1 / ×10)", "h2o_dH": "Water heat (−10 / +10 kJ mol$^{-1}$)",
          "h2o_qsat": "Water capacity (×0.5 / ×2)", "E_diff": "Diffusion barrier (0 / 20 kJ mol$^{-1}$)",
-         "price": "Price (×0.5 / ×2)", "life": "Lifetime (base 25 / 2 yr)"}
+         "price": "Price (×0.5 / ×2)", "life": "Lifetime (25 / 2 yr)"}
 TITLE = {"P_KH0.03_Q50_phob_S20000": "Reference adsorbent, ambient temperature",
          "PR:MgMOF74": "Mg-MOF-74, drying and cooling"}
 

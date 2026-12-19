@@ -162,11 +162,11 @@ def cases(groups) -> list[Case]:
             out.append(with_(base, regen="sweep200", lever="S_sweep200"))
             out.append(with_(base, gax_T_gen_max=160.0, lever="S_Tgen160"))
             out.append(with_(base, sorbent="CALF-20", lever="S_CALF20"))
-            # cycle-time sensitivity: the old fixed 1 cycle/h (Kim et al.) for 13X and the target
+            # cycle-time sensitivity: a fixed 1 cycle/h (Kim et al.) for 13X and the target
             out.append(with_(base, drying="freeze", cold="vcr", max_cycles_per_h=1.0, lever="S_cyc1_13X"))
             out.append(with_(base, sorbent="P_KH0.03_Q50_phob_S20000", drying="none", cold="ambient",
                              max_cycles_per_h=1.0, lever="S_cyc1_target"))
-            # purity model: legacy Henry-selectivity model instead of the TVSA/IAST cycle (step 4)
+            # purity model: legacy Henry-selectivity model instead of the TVSA/IAST cycle
             out.append(with_(base, drying="freeze", cold="vcr", purity_model="henry", lever="S_henry_13X"))
             out.append(with_(base, sorbent="P_KH0.03_Q50_phob_S20000", drying="none", cold="ambient",
                              purity_model="henry", lever="S_henry_target"))
@@ -289,7 +289,7 @@ def run(workers: int, groups, part: str | None = None):
 
 
 def merge():
-    """Append the part files to cases.jsonl (without duplicate keys), rebuild cases.csv, re-apply the water fix."""
+    """Append the part files to cases.jsonl (without duplicate keys), rebuild cases.csv, re-apply the recovered water."""
     keys = {json.loads(l)["key"] for l in JSONL.read_text().splitlines() if l.strip()}
     for f in sorted(OUT.glob("cases_part*.jsonl")):
         with JSONL.open("a") as fh:
@@ -301,7 +301,7 @@ def merge():
     rows = [json.loads(l) for l in JSONL.read_text().splitlines() if l.strip()]
     pd.DataFrame(rows).to_csv(OUT / "cases.csv", index=False)
     print("written", OUT / "cases.csv")
-    # cases.jsonl holds the freeze-out water of the old accounting; re-apply the recomputed values
+    # cases.jsonl holds the water before the freeze-out correction; re-apply water_recovery
     from . import water_recovery
     if water_recovery.OUT.exists():
         water_recovery.apply()

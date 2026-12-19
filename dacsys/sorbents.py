@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import least_squares
 
-XLSX = Path(__file__).resolve().parent.parent / "referensi" / "d5ee01473e1_suppl (1)" / "Data S1.xlsx"
+XLSX = Path(__file__).resolve().parent.parent / "data" / "kim2025" / "Data S1.xlsx"   # supplementary file of Kim et al. (2025), not included
 FIT = Path(__file__).with_name("sorbent_fits.json")
 R = 8.314e-3
 M_CO2 = 44.01

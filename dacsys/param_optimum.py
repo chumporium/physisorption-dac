@@ -41,7 +41,7 @@ SWEEP = {
     "h2o_qsat": (0.25, 0.5, 2.0, 4.0),                    # factor
     "E_diff": (10.0, 20.0, 30.0, 40.0),                   # kJ/mol
     "price": (0.25, 0.5, 2.0, 4.0, 8.0),                  # factor
-    "life": (1.0, 2.0, 5.0, 10.0),                        # years (base 25)
+    "life": (1.0, 2.0, 5.0, 25.0),                        # years (base Prm.life_sorbent = 10)
     "KH": (0.1, 0.3, 3.0, 10.0),                          # factor, Q_st kept
     "Qst": (-10.0, -5.0, 5.0, 10.0, 20.0, 30.0),          # kJ/mol change, 298 K isotherm kept
     "qs": (0.25, 0.5, 2.0, 4.0),                          # factor, K_H kept
@@ -111,7 +111,11 @@ def _job(v, archs=None, sites=None):
     for site in (sites or SITES):
         w, res = _weather(site)
         for d, c in (archs or ARCH[arch]):
-            case = with_(Case(site=site), sorbent=name, drying=d, cold=c, lever="PO", regen=regen)
+            kw = {}
+            if par is not None and par.get("prop") == "life":
+                from .material_sens import case_kw
+                kw = case_kw("life", par["value"])
+            case = with_(Case(site=site), sorbent=name, drying=d, cold=c, lever="PO", regen=regen, **kw)
             r = plant.evaluate(case, w, res)
             p_ = dict(q=np.nan, kh=np.nan, qs=np.nan, base="", prop="", value=np.nan)   # same columns in every row
             p_.update(par or {})
@@ -160,7 +164,7 @@ def summary():
 
 
 BASE_VAL = {"Qst": 50.0, "KH": 0.03, "qs": 4.0, "cp": 0.85, "rho": None, "S_N2": 20000.0, "h2o_KH": 1.11e-5,
-            "E_diff": 0.0, "price": 10.0, "life": 25.0}
+            "E_diff": 0.0, "price": 10.0, "life": 10.0}
 ABS = {"cp", "rho", "E_diff", "life", "Q_N2", "n2_qs"}                     # perturb sets absolute values
 CHG = {"Qst", "h2o_dH", "wrc"}                                               # perturb adds a change
 LAB = {"Qst": "$Q_{st}$ (kJ mol$^{-1}$)", "KH": "$K_H$ (mol kg$^{-1}$ Pa$^{-1}$)", "qs": "$q_s$ (mmol g$^{-1}$)",
