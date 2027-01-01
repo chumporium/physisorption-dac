@@ -83,6 +83,7 @@ python -m dacsys.sensitivity.contactor_kinetics --sites all --workers 8
 |---|---|
 | `contactor_kinetics` | Bead size, monolith, pore diffusivity and pressure drop of the contactor |
 | `contactor_robustness`, `cost_and_dispersion` | Heat transfer, tube diameter, adsorbent price, isotherm error, process contingency, axial dispersion |
+| `shallow_beds` | Structure cost, structure heat capacity and depth of shallow beds of 0.5 mm beads, number of cycles per year |
 | `adsorbent_limits` | Adsorbent properties and contactor types for ambient operation |
 | `mc_fast_contactor` | Monte Carlo analysis with 0.5 mm beads |
 | `breakthrough_validation` | Comparison of the mass-transfer model with measured breakthrough curves |
